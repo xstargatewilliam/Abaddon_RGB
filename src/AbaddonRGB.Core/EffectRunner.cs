@@ -42,6 +42,16 @@ public sealed class EffectRunner : IDisposable
     }
 
     /// <summary>
+    /// Reenvia a cor atual a todas as peças, mesmo as que já estavam certas, sem esperar.
+    /// Usado de tempos em tempos para corrigir uma peça que perdeu a cor sem avisar.
+    /// </summary>
+    public void Refresh()
+    {
+        foreach (var worker in _workers) worker.ForceResend();
+        Kick();
+    }
+
+    /// <summary>
     /// Pede o envio e espera uma rodada completa de cada motor conectado.
     /// Retorna o resultado de cada peça (para a mensagem na tela).
     /// </summary>

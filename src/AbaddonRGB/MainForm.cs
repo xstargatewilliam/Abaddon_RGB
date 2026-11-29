@@ -30,6 +30,7 @@ internal sealed partial class MainForm : Form
     private readonly System.Windows.Forms.Timer _updateTimer = new();
     private readonly System.Windows.Forms.Timer _healthTimer = new();
     private bool _healthChecking;
+    private int _healthTicks;
     private bool _connecting;
 
     private bool _allowVisible;
@@ -204,7 +205,14 @@ internal sealed partial class MainForm : Form
             var after = _controller.Devices.Select(d =>
                 $"{d.EngineId}:{d.Index}:{d.StableId}:{d.LedCount}").ToArray();
             var changed = !before.SequenceEqual(after) || wasConnected != connected;
-            if (!changed) return;
+            if (!changed)
+            {
+                // A cada minuto, reenvia a cor atual (e o modo direto, que vence a cada 60 s).
+                // Assim uma peça que perdeu a cor sem avisar volta sozinha, sem precisar reabrir o programa.
+                if (connected && _config.ApplyOnStart && !_config.ReadOnly && ++_healthTicks % 4 == 0)
+                    _effects?.Refresh();
+                return;
+            }
 
             RefreshDeviceViews();
             _log.Info("Conexão/dispositivos alterados. Sincronizando estado RGB.");
@@ -263,6 +271,9 @@ internal sealed partial class MainForm : Form
                 _effects?.Kick();
                 return;
             }
+
+            // Cor aplicada pela pessoa: reafirma o modo direto, para uma peça que saiu dele voltar a obedecer.
+            await Task.Run(_controller.ReassertDirectMode);
 
             var results = _effects is not null
                 ? await _effects.ApplyNowAsync()
@@ -334,7 +345,7 @@ internal sealed partial class MainForm : Form
                 if (_exiting) return;
                 _temperature.Reset();
                 ApplyScheduleNow(announce: false);
-                await ApplyAsync();
+                await ApplyAsync(); // já reafirma o modo direto
             }));
         }
         catch { }

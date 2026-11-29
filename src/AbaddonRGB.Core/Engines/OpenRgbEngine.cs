@@ -8,7 +8,7 @@ public sealed class OpenRgbEngine : ILightingEngine
     public const string EngineId = "openrgb";
 
     private readonly Func<(string Host, int Port)> _endpoint;
-    private readonly HashSet<int> _directModeSet = new();
+    private readonly DirectModeTracker _directMode = new();
     private OpenRgbClient? _client;
 
     // True quando o OpenRGB avisou que a lista de peças mudou (peça ligada/desligada).
@@ -88,11 +88,13 @@ public sealed class OpenRgbEngine : ILightingEngine
 
         try
         {
-            // Coloca a peça no modo que aceita cor por LED. Só precisa uma vez por conexão.
-            if (!_directModeSet.Contains(device.Index))
+            // Coloca a peça no modo que aceita cor por LED. A peça pode sair desse modo sozinha
+            // (suspensão, OpenRGB reiniciando o controlador): veja DirectModeTracker.
+            var now = Environment.TickCount64;
+            if (_directMode.NeedsSet(device.Index, device.StableId, now))
             {
                 _client.SetCustomMode(device.Index);
-                _directModeSet.Add(device.Index);
+                _directMode.MarkSet(device.Index, device.StableId, now);
             }
 
             var buffer = new Color[colors.Count];
@@ -117,8 +119,11 @@ public sealed class OpenRgbEngine : ILightingEngine
     {
         try { _client?.Dispose(); } catch { }
         _client = null;
-        _directModeSet.Clear();
+        _directMode.Forget();
     }
+
+    /// <summary>O próximo envio a cada peça volta a colocá-la no modo direto. Chamar com a trava do motor.</summary>
+    public void ReassertDirectMode() => _directMode.Forget();
 
     public void Dispose() => Disconnect();
 }
