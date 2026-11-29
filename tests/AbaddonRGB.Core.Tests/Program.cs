@@ -302,6 +302,37 @@ finally
     try { Directory.Delete(dlFolder, true); } catch { }
 }
 
+// ---- Modo direto do OpenRGB: reenviado quando a peça muda de lugar, a cada minuto e quando pedido
+var modes = new DirectModeTracker();
+Check(modes.NeedsSet(0, "ram-a", 1000), "First write sets direct mode");
+modes.MarkSet(0, "ram-a", 1000);
+Check(!modes.NeedsSet(0, "ram-a", 1000 + 30_000), "Direct mode is not resent on every frame");
+Check(modes.NeedsSet(0, "ram-b", 1000 + 30_000), "A different device at the same index gets direct mode again");
+Check(modes.NeedsSet(1, "ram-a", 1000 + 30_000), "A device that moved to another index gets direct mode again");
+Check(modes.NeedsSet(0, "ram-a", 1000 + DirectModeTracker.RefreshMs), "Direct mode is re-asserted after a minute");
+modes.MarkSet(0, "ram-a", 5000);
+modes.Forget();
+Check(modes.NeedsSet(0, "ram-a", 5001), "Forget makes the next write re-assert direct mode");
+
+// ---- Refresh reenvia a cor mesmo sem mudança (peça que perdeu a cor sozinha)
+var refreshConfig = new AppConfig { Color = "#00FF00", GammaCorrection = false };
+var refreshEngine = new StaticEngine("openrgb", new LightDevice("openrgb", 0, "RAM", new[] { new LightZone("Z", 1) }, 1, "ram", "HID: x"));
+using (var controller = new LightingController(refreshConfig, new ILightingEngine[] { refreshEngine }, new AppLog(null)))
+using (var runner = new EffectRunner(controller, () => null))
+{
+    controller.Connect(out _);
+    await runner.ApplyNowAsync();
+    var sent = refreshEngine.History.Count;
+    runner.Kick();
+    await Task.Delay(400);
+    var idle = refreshEngine.History.Count;
+    runner.Refresh();
+    await Task.Delay(400);
+    Check(sent >= 1 && idle == sent && refreshEngine.History.Count > idle,
+        $"Refresh resends an unchanged color (enviado {sent}, parado {idle}, depois {refreshEngine.History.Count})");
+    controller.ReassertDirectMode(); // sem motor OpenRGB: não faz nada e não falha
+}
+
 // ---- Limites de envio por capacidade, não por nome
 LightDevice Dev(string engine, string name, string location) =>
     new(engine, 0, name, Array.Empty<LightZone>(), 1, name, location);

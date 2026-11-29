@@ -83,6 +83,18 @@ public sealed class LightingController : IDisposable
     }
 
     /// <summary>Cor do efeito no início do PC agora (para a prévia na tela).</summary>
+    /// <summary>
+    /// Faz o próximo envio a cada peça do OpenRGB reafirmar o modo direto. Usado quando a pessoa
+    /// aplica uma cor e quando o PC volta da suspensão: se uma peça saiu do modo direto, volta.
+    /// </summary>
+    public void ReassertDirectMode()
+    {
+        OpenRgbEngine[] engines;
+        lock (_lock) engines = _engines.OfType<OpenRgbEngine>().ToArray();
+        foreach (var engine in engines)
+            lock (EngineLock(engine.Id)) engine.ReassertDirectMode();
+    }
+
     private TargetColor? _flash;
 
     /// <summary>
